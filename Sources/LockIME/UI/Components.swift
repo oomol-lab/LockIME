@@ -60,21 +60,34 @@ struct AccessibilityRequiredNote: View {
 
 /// A standard app row — icon + display name + bundle identifier — shared by the
 /// App Rules pane and the app picker so both read with identical rhythm.
+///
+/// The icon (and the name, unless one is passed in) resolves off the main
+/// thread through `AppDisplay` (issue #75): a row first draws the last known
+/// value or a placeholder and fills in when the lookup lands, so a stalled
+/// LaunchServices / icon-services call can never freeze the UI, and a long
+/// lazy `List` only resolves the rows actually on screen.
 struct AppRowLabel: View {
     let bundleID: String
     /// Optional pre-resolved display name (e.g. from `InstalledApp`), avoiding a
     /// second workspace lookup.
     var name: String?
-    /// Optional pre-resolved icon (e.g. cached by a long list), avoiding a
-    /// `NSWorkspace` lookup on every row render.
-    var icon: NSImage?
     var iconSize: CGFloat = DS.Size.rowIcon
 
-    init(bundleID: String, name: String? = nil, icon: NSImage? = nil, iconSize: CGFloat = DS.Size.rowIcon) {
+    @State private var resolved: AppDisplay.Resolved?
+    @State private var resolvedID: String?
+
+    init(bundleID: String, name: String? = nil, iconSize: CGFloat = DS.Size.rowIcon) {
         self.bundleID = bundleID
         self.name = name
-        self.icon = icon
         self.iconSize = iconSize
+    }
+
+    /// The freshest resolution: this row's own lookup, else the shared cache.
+    /// `resolved` is checked against `bundleID` because a reused row keeps its
+    /// `@State` while `.task(id:)` re-resolves for the new identity.
+    private var current: AppDisplay.Resolved? {
+        if let resolved, resolvedID == bundleID { return resolved }
+        return AppDisplay.cached(bundleID)
     }
 
     var body: some View {
@@ -82,18 +95,25 @@ struct AppRowLabel: View {
             iconView
                 .frame(width: iconSize, height: iconSize)
             VStack(alignment: .leading, spacing: DS.Spacing.xxs) {
-                Text(name ?? AppDisplay.name(for: bundleID))
+                Text(name ?? current?.name ?? AppDisplay.placeholderName(for: bundleID))
                     .font(DS.Font.rowTitle)
                 Text(bundleID)
                     .font(DS.Font.rowSubtitle)
                     .foregroundStyle(.secondary)
             }
         }
+        .task(id: bundleID) {
+            let id = bundleID
+            let value = await AppDisplay.refresh(id)
+            guard !Task.isCancelled else { return }
+            resolved = value
+            resolvedID = id
+        }
     }
 
     @ViewBuilder
     private var iconView: some View {
-        if let nsImage = icon ?? AppDisplay.icon(for: bundleID) {
+        if let nsImage = current?.icon {
             Image(nsImage: nsImage)
                 .resizable()
                 .interpolation(.high)

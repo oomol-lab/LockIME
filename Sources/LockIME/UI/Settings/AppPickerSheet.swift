@@ -8,7 +8,7 @@ struct AppPickerSheet: View {
     let onSelect: (InstalledApp) -> Void
 
     @State private var apps: [InstalledApp] = []
-    @State private var icons: [String: NSImage] = [:]
+    @State private var isLoading = true
     @State private var query = ""
     @State private var manualBundleID = ""
 
@@ -34,7 +34,7 @@ struct AppPickerSheet: View {
             Divider()
 
             Group {
-                if apps.isEmpty {
+                if isLoading {
                     ContentUnavailableView {
                         Label("Loading apps…", systemImage: "hourglass")
                     }
@@ -77,15 +77,15 @@ struct AppPickerSheet: View {
         .frame(width: DS.Window.pickerWidth, height: DS.Window.pickerHeight)
         .overlayScrollers()
         .task {
-            let scanned = InstalledAppsScanner.scan()
+            // Off the main thread (issue #75): the scan is blocking file and
+            // LaunchServices I/O that can stall, and on the main actor a stall
+            // froze the whole app with this sheet up. Icons are not resolved
+            // here; each row resolves its own lazily (`AppRowLabel`), so only
+            // the visible rows cost anything.
+            let scanned = await InstalledAppsLoader.load()
+            guard !Task.isCancelled else { return }
             apps = scanned
-            // Resolve each icon once, up front, so list re-renders (e.g. while
-            // searching) reuse them instead of hitting NSWorkspace per row.
-            var resolved: [String: NSImage] = [:]
-            for app in scanned {
-                resolved[app.bundleID] = AppDisplay.icon(for: app.bundleID)
-            }
-            icons = resolved
+            isLoading = false
         }
     }
 
@@ -94,7 +94,7 @@ struct AppPickerSheet: View {
             onSelect(app)
             dismiss()
         } label: {
-            AppRowLabel(bundleID: app.bundleID, name: app.name, icon: icons[app.bundleID], iconSize: DS.Size.pickerIcon)
+            AppRowLabel(bundleID: app.bundleID, name: app.name, iconSize: DS.Size.pickerIcon)
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -122,5 +122,24 @@ struct AppPickerSheet: View {
         guard !id.isEmpty else { return }
         onSelect(InstalledApp(bundleID: id, name: id, path: ""))
         dismiss()
+    }
+}
+
+/// Runs `InstalledAppsScanner.scan()` for the picker on its own thread, one
+/// scan at a time. A scan cannot be interrupted mid-call, so instead of being
+/// cancelled with a dismissed sheet it is shared: reopening the picker while a
+/// slow scan is still running awaits that scan instead of starting a second,
+/// overlapping one.
+@MainActor
+private enum InstalledAppsLoader {
+    /// Its own lane, apart from row lookups, so stalled icon lookups can never
+    /// keep the scan queued behind them.
+    private static let queue = BlockingWorkQueue(name: "com.oomol.LockIME.app-scan", width: 1)
+    private static let scans = SharedLookup<String, [InstalledApp]>()
+
+    static func load() async -> [InstalledApp] {
+        await scans.value(for: "installed-apps") {
+            await queue.run { InstalledAppsScanner.scan() }
+        }
     }
 }
