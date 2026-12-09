@@ -81,7 +81,9 @@ struct AppPickerSheet: View {
             // LaunchServices I/O that can stall, and on the main actor a stall
             // froze the whole app with this sheet up. Icons are not resolved
             // here; each row resolves its own lazily (`AppRowLabel`), so only
-            // the visible rows cost anything.
+            // the visible rows cost anything. The cache is cleared first so an
+            // app updated since the last lookup shows its current name and icon.
+            AppDisplay.invalidateCache()
             let scanned = await Task.detached(priority: .userInitiated) {
                 InstalledAppsScanner.scan()
             }.value

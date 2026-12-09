@@ -55,6 +55,14 @@ enum AppDisplay {
 
     @MainActor private static var cache: [String: Resolved] = [:]
 
+    /// Drop every cached resolution, so an app updated or moved mid-session
+    /// shows its current name and icon. Called when the app picker opens,
+    /// which re-resolves its visible rows anyway. Rows already on screen keep
+    /// their own resolved value and are not blanked.
+    @MainActor static func invalidateCache() {
+        cache.removeAll()
+    }
+
     /// The cached resolution, if any — a dictionary lookup, safe in `body`.
     @MainActor static func cached(_ bundleID: String) -> Resolved? {
         cache[bundleID]
