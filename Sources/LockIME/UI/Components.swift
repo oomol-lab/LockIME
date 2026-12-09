@@ -62,10 +62,10 @@ struct AccessibilityRequiredNote: View {
 /// App Rules pane and the app picker so both read with identical rhythm.
 ///
 /// The icon (and the name, unless one is passed in) resolves off the main
-/// thread through `AppDisplay`'s session cache (issue #75): a row first draws
-/// from the cache or a placeholder and fills in when the lookup lands, so a
-/// stalled LaunchServices / icon-services call can never freeze the UI, and a
-/// long lazy `List` only resolves the rows actually on screen.
+/// thread through `AppDisplay` (issue #75): a row first draws the last known
+/// value or a placeholder and fills in when the lookup lands, so a stalled
+/// LaunchServices / icon-services call can never freeze the UI, and a long
+/// lazy `List` only resolves the rows actually on screen.
 struct AppRowLabel: View {
     let bundleID: String
     /// Optional pre-resolved display name (e.g. from `InstalledApp`), avoiding a
@@ -104,7 +104,7 @@ struct AppRowLabel: View {
         }
         .task(id: bundleID) {
             let id = bundleID
-            let value = await AppDisplay.resolved(for: id)
+            let value = await AppDisplay.refresh(id)
             guard !Task.isCancelled else { return }
             resolved = value
             resolvedID = id

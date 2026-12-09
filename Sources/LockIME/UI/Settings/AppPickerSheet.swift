@@ -81,12 +81,8 @@ struct AppPickerSheet: View {
             // LaunchServices I/O that can stall, and on the main actor a stall
             // froze the whole app with this sheet up. Icons are not resolved
             // here; each row resolves its own lazily (`AppRowLabel`), so only
-            // the visible rows cost anything. The cache is cleared first so an
-            // app updated since the last lookup shows its current name and icon.
-            AppDisplay.invalidateCache()
-            let scanned = await Task.detached(priority: .userInitiated) {
-                InstalledAppsScanner.scan()
-            }.value
+            // the visible rows cost anything.
+            let scanned = await InstalledAppsLoader.load()
             guard !Task.isCancelled else { return }
             apps = scanned
             isLoading = false
@@ -126,5 +122,29 @@ struct AppPickerSheet: View {
         guard !id.isEmpty else { return }
         onSelect(InstalledApp(bundleID: id, name: id, path: ""))
         dismiss()
+    }
+}
+
+/// Runs `InstalledAppsScanner.scan()` for the picker on its own thread, one
+/// scan at a time. A scan cannot be interrupted mid-call, so instead of being
+/// cancelled with a dismissed sheet it is shared: reopening the picker while a
+/// slow scan is still running awaits that scan instead of starting a second,
+/// overlapping one.
+@MainActor
+private enum InstalledAppsLoader {
+    /// Its own lane, apart from row lookups, so stalled icon lookups can never
+    /// keep the scan queued behind them.
+    private static let queue = BlockingWorkQueue(name: "com.oomol.LockIME.app-scan", width: 1)
+    private static var inFlight: Task<[InstalledApp], Never>?
+
+    static func load() async -> [InstalledApp] {
+        if let inFlight { return await inFlight.value }
+        let scan = Task { @MainActor in
+            let apps = await queue.run { InstalledAppsScanner.scan() }
+            inFlight = nil
+            return apps
+        }
+        inFlight = scan
+        return await scan.value
     }
 }

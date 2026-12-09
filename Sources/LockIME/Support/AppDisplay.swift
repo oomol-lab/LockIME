@@ -35,14 +35,21 @@ extension NSImage {
 /// reading the bundle's `Info.plist`, and an icon-services render of the app
 /// icon. Any of them can stall (a slow or unreachable volume, a busy system
 /// service), and doing them on the main thread for every row of every render
-/// froze the whole app (issue #75). So views resolve through
-/// `resolved(for:)`, which runs the lookup off the main thread once and caches
-/// the result for the rest of the session.
+/// froze the whole app (issue #75). So views resolve through `refresh(_:)`:
+///
+/// - The lookup runs on `lookupQueue`, a small dedicated pool, never on the
+///   main thread or Swift's cooperative pool, so stalled lookups can neither
+///   freeze the UI nor starve other async work such as the picker's scan.
+/// - Concurrent requests for one identity share a single in-flight lookup, so
+///   a row recreated mid-lookup (search filtering, scrolling) adds no work.
+/// - The cache is stale-while-revalidate: a row draws the last known value at
+///   once, and every mount still refreshes it, so an app updated mid-session
+///   shows its new name and icon the next time its row appears.
 enum AppDisplay {
     /// The display name and icon of one rule identity.
     ///
     /// `@unchecked Sendable`: `NSImage` is not `Sendable`, but the image is
-    /// created on the resolver thread, handed over once, and from then on only
+    /// created on the lookup thread, handed over once, and from then on only
     /// read (drawn) on the main thread; nothing ever mutates it.
     struct Resolved: @unchecked Sendable {
         let name: String
@@ -53,37 +60,43 @@ enum AppDisplay {
         let isInstalled: Bool
     }
 
+    /// Bounded so a hung volume ties up at most this many threads, while a
+    /// single stuck lookup still leaves the other rows resolving.
+    private static let lookupQueue = BlockingWorkQueue(name: "com.oomol.LockIME.app-display", width: 4)
+
     @MainActor private static var cache: [String: Resolved] = [:]
+    @MainActor private static var inFlight: [String: Task<Resolved, Never>] = [:]
 
-    /// Drop every cached resolution, so an app updated or moved mid-session
-    /// shows its current name and icon. Called when the app picker opens,
-    /// which re-resolves its visible rows anyway. Rows already on screen keep
-    /// their own resolved value and are not blanked.
-    @MainActor static func invalidateCache() {
-        cache.removeAll()
-    }
-
-    /// The cached resolution, if any — a dictionary lookup, safe in `body`.
+    /// The last known resolution, if any — a dictionary lookup, safe in `body`.
     @MainActor static func cached(_ bundleID: String) -> Resolved? {
         cache[bundleID]
     }
 
-    /// Resolve `bundleID` off the main thread (once per session for an
-    /// installed app) and cache it.
-    @MainActor static func resolved(for bundleID: String) async -> Resolved {
-        if let hit = cache[bundleID] { return hit }
-        let value = await Task.detached(priority: .userInitiated) {
-            resolve(bundleID)
-        }.value
-        if value.isInstalled { cache[bundleID] = value }
-        return value
+    /// Resolve `bundleID` off the main thread and update the cache. Callers
+    /// for the same identity share one lookup, and cancelling a caller (a row
+    /// that went away) never cancels the lookup another caller awaits.
+    @MainActor static func refresh(_ bundleID: String) async -> Resolved {
+        if let pending = inFlight[bundleID] { return await pending.value }
+        let lookup = Task { @MainActor in
+            let value = await lookupQueue.run { resolve(bundleID) }
+            inFlight[bundleID] = nil
+            if value.isInstalled {
+                cache[bundleID] = value
+            } else {
+                cache[bundleID] = nil
+            }
+            return value
+        }
+        inFlight[bundleID] = lookup
+        return await lookup.value
     }
 
     /// Synchronous display name, for callers that cannot await (the
-    /// activation log records it at event time). Served from the cache when
-    /// warm; only resolves the name — never the icon — on a miss.
+    /// activation log records it at event time). Always resolved fresh, never
+    /// from the UI cache, so a renamed app is logged under its current name.
+    /// Name only: the icon render, the slowest lookup, never runs here.
     @MainActor static func name(for bundleID: String) -> String {
-        cache[bundleID]?.name ?? resolveName(for: bundleID, appURL: appURL(for: bundleID))
+        resolveName(for: bundleID, appURL: appURL(for: bundleID))
     }
 
     /// The best name to show before resolution finishes: the bare executable
