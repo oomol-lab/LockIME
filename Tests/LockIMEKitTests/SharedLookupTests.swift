@@ -49,7 +49,7 @@ struct SharedLookupTests {
         let first = Task { await lookups.value(for: "a") { await probe.lookup("a") } }
         await waitUntil { await probe.calls == 1 }
         let second = Task { await lookups.value(for: "a") { await probe.lookup("a") } }
-        await Task.yield()
+        await waitUntil { lookups.callerCount("a") == 2 }
         await probe.release()
 
         #expect(await first.value == "a#1")
@@ -65,7 +65,7 @@ struct SharedLookupTests {
         let cancelled = Task { await lookups.value(for: "a") { await probe.lookup("a") } }
         await waitUntil { await probe.calls == 1 }
         let survivor = Task { await lookups.value(for: "a") { await probe.lookup("a") } }
-        await Task.yield()
+        await waitUntil { lookups.callerCount("a") == 2 }
         cancelled.cancel()
         await probe.release()
 
@@ -81,6 +81,7 @@ struct SharedLookupTests {
 
         #expect(await lookups.value(for: "a") { await probe.lookup("a") } == "a#1")
         #expect(lookups.isPending("a") == false)
+        #expect(lookups.callerCount("a") == 0)
         #expect(await lookups.value(for: "a") { await probe.lookup("a") } == "a#2")
         #expect(await probe.calls == 2)
     }
