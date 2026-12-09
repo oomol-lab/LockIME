@@ -30,17 +30,80 @@ extension NSImage {
 }
 
 /// Resolves a display name and icon for a bundle identifier, for the rules UI.
-@MainActor
+///
+/// Every lookup is blocking work outside our process: a LaunchServices query,
+/// reading the bundle's `Info.plist`, and an icon-services render of the app
+/// icon. Any of them can stall (a slow or unreachable volume, a busy system
+/// service), and doing them on the main thread for every row of every render
+/// froze the whole app (issue #75). So views resolve through
+/// `resolved(for:)`, which runs the lookup off the main thread once and caches
+/// the result for the rest of the session.
 enum AppDisplay {
-    static func name(for bundleID: String) -> String {
-        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
+    /// The display name and icon of one rule identity.
+    ///
+    /// `@unchecked Sendable`: `NSImage` is not `Sendable`, but the image is
+    /// created on the resolver thread, handed over once, and from then on only
+    /// read (drawn) on the main thread; nothing ever mutates it.
+    struct Resolved: @unchecked Sendable {
+        let name: String
+        let icon: NSImage?
+        /// Whether LaunchServices knows an installed bundle for the identity.
+        /// Only those results are cached: a not-yet-installed app or a process
+        /// that isn't running yet should resolve properly once it appears.
+        let isInstalled: Bool
+    }
+
+    @MainActor private static var cache: [String: Resolved] = [:]
+
+    /// The cached resolution, if any — a dictionary lookup, safe in `body`.
+    @MainActor static func cached(_ bundleID: String) -> Resolved? {
+        cache[bundleID]
+    }
+
+    /// Resolve `bundleID` off the main thread (once per session for an
+    /// installed app) and cache it.
+    @MainActor static func resolved(for bundleID: String) async -> Resolved {
+        if let hit = cache[bundleID] { return hit }
+        let value = await Task.detached(priority: .userInitiated) {
+            resolve(bundleID)
+        }.value
+        if value.isInstalled { cache[bundleID] = value }
+        return value
+    }
+
+    /// Synchronous display name, for callers that cannot await (the
+    /// activation log records it at event time). Served from the cache when
+    /// warm; only resolves the name — never the icon — on a miss.
+    @MainActor static func name(for bundleID: String) -> String {
+        cache[bundleID]?.name ?? resolveName(for: bundleID, appURL: appURL(for: bundleID))
+    }
+
+    /// The best name to show before resolution finishes: the bare executable
+    /// name for a synthetic `process:` identity, else the identifier itself.
+    static func placeholderName(for bundleID: String) -> String {
+        ProcessIdentity.executableName(from: bundleID) ?? bundleID
+    }
+
+    private static func resolve(_ bundleID: String) -> Resolved {
+        let url = appURL(for: bundleID)
+        return Resolved(
+            name: resolveName(for: bundleID, appURL: url),
+            icon: resolveIcon(for: bundleID, appURL: url),
+            isInstalled: url != nil
+        )
+    }
+
+    private static func appURL(for bundleID: String) -> URL? {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
+    }
+
+    private static func resolveName(for bundleID: String, appURL url: URL?) -> String {
+        guard let url else {
             // Not an installed `.app` — a bare-executable process (e.g.
             // Minecraft's `java`) still shows its live name while running; a
             // synthetic `process:<name>` identity that is NOT running falls
             // back to its bare executable name, not the raw prefixed ID.
-            return runningApplication(for: bundleID)?.localizedName
-                ?? ProcessIdentity.executableName(from: bundleID)
-                ?? bundleID
+            return runningApplication(for: bundleID)?.localizedName ?? placeholderName(for: bundleID)
         }
         let bundle = Bundle(url: url)
         return (bundle?.localizedInfoDictionary?["CFBundleDisplayName"] as? String)
@@ -49,10 +112,8 @@ enum AppDisplay {
             ?? url.deletingPathExtension().lastPathComponent
     }
 
-    static func icon(for bundleID: String) -> NSImage? {
-        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
-            return runningApplication(for: bundleID)?.icon
-        }
+    private static func resolveIcon(for bundleID: String, appURL url: URL?) -> NSImage? {
+        guard let url else { return runningApplication(for: bundleID)?.icon }
         return NSWorkspace.shared.icon(forFile: url.path)
     }
 

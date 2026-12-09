@@ -27,7 +27,12 @@ public enum InstalledAppsScanner {
         (NSString(string: "~/Applications").expandingTildeInPath),
     ]
 
-    @MainActor
+    /// Not main-actor isolated on purpose (issue #75): every step here is
+    /// blocking I/O or a LaunchServices round trip (reading each bundle's
+    /// `Info.plist`, resolving launcher overlays), and any one of them can stall
+    /// on a slow volume or a busy system service. Callers run it off the main
+    /// thread so the picker stays responsive (Cancel, the manual bundle-ID
+    /// field) however long the scan takes.
     public static func scan() -> [InstalledApp] {
         var seen = Set<String>()
         var apps: [InstalledApp] = []
