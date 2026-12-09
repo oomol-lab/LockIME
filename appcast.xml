@@ -3,6 +3,22 @@
     <channel>
         <title>LockIME</title>
         <item>
+            <title>1.7.3-beta.3</title>
+            <pubDate>Wed, 09 Dec 2026 10:00:05 +0000</pubDate>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:version>202612090957</sparkle:version>
+            <sparkle:shortVersionString>1.7.3-beta.3</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[## What's Changed
+* fix(ui): resolve app list and icons off the main thread by @BlackHole1 in https://github.com/oomol-lab/LockIME/pull/76
+
+
+**Full Changelog**: https://github.com/oomol-lab/LockIME/compare/v1.7.3-beta.2...v1.7.3-beta.3
+]]></description>
+            <enclosure url="https://github.com/oomol-lab/LockIME/releases/download/v1.7.3-beta.3/LockIME-1.7.3-beta.3-arm64.zip" length="2521355" type="application/octet-stream" sparkle:edSignature="aW73QfzhafrxsEmG/YhuY8CKWOt5MgihFLakr6kffyaDvIp86Wb7QfvRYyOFcGMnZ0jOkoJ56PSniojGj0OwAQ=="/>
+        </item>
+        <item>
             <title>1.7.3-beta.2</title>
             <pubDate>Sat, 05 Dec 2026 01:15:31 +0000</pubDate>
             <sparkle:channel>beta</sparkle:channel>
@@ -49,22 +65,6 @@
 **Full Changelog**: https://github.com/oomol-lab/LockIME/compare/v1.7.1...v1.7.2
 ]]></description>
             <enclosure url="https://github.com/oomol-lab/LockIME/releases/download/v1.7.2/LockIME-1.7.2-arm64.zip" length="2509010" type="application/octet-stream" sparkle:edSignature="3XYEsvYxJuLOWMSi0CWmx2hOIRQoMLDsExJwnmFDKw/Bk5xwhPSjCKqC9trX8r3XoMdGactKyETnPt8B2fo0Bw=="/>
-        </item>
-        <item>
-            <title>1.7.2-beta.3</title>
-            <pubDate>Tue, 17 Nov 2026 14:33:05 +0000</pubDate>
-            <sparkle:channel>beta</sparkle:channel>
-            <sparkle:version>202611171431</sparkle:version>
-            <sparkle:shortVersionString>1.7.2-beta.3</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[## What's Changed
-* fix(lock): select input methods in the key-focus app by @BlackHole1 in https://github.com/oomol-lab/LockIME/pull/70
-
-
-**Full Changelog**: https://github.com/oomol-lab/LockIME/compare/v1.7.2-beta.2...v1.7.2-beta.3
-]]></description>
-            <enclosure url="https://github.com/oomol-lab/LockIME/releases/download/v1.7.2-beta.3/LockIME-1.7.2-beta.3-arm64.zip" length="2508985" type="application/octet-stream" sparkle:edSignature="Y9JzsKOsmMwudI1riTeZjJRHpZadWLqUhxAu+1efw4eGvbv9Z/x/Muk8mQXWDkMPct9UN+Z8dPdLV4mL8qAPDQ=="/>
         </item>
         <item>
             <title>1.7.1</title>
