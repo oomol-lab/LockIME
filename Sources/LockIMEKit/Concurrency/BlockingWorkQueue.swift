@@ -8,10 +8,10 @@ import Foundation
 /// volume, a busy system service) can starve every other async task in the
 /// process (issue #75). Work submitted here blocks one of this queue's own
 /// threads instead, at most `width` at a time.
-final class BlockingWorkQueue: Sendable {
+public final class BlockingWorkQueue: Sendable {
     private let queue: OperationQueue
 
-    init(name: String, width: Int) {
+    public init(name: String, width: Int) {
         let queue = OperationQueue()
         queue.name = name
         queue.maxConcurrentOperationCount = width
@@ -20,7 +20,7 @@ final class BlockingWorkQueue: Sendable {
     }
 
     /// Run `work` on this queue and resume with its result.
-    func run<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+    public func run<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
         await withCheckedContinuation { continuation in
             queue.addOperation { continuation.resume(returning: work()) }
         }

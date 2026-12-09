@@ -65,7 +65,7 @@ enum AppDisplay {
     private static let lookupQueue = BlockingWorkQueue(name: "com.oomol.LockIME.app-display", width: 4)
 
     @MainActor private static var cache: [String: Resolved] = [:]
-    @MainActor private static var inFlight: [String: Task<Resolved, Never>] = [:]
+    @MainActor private static let lookups = SharedLookup<String, Resolved>()
 
     /// The last known resolution, if any — a dictionary lookup, safe in `body`.
     @MainActor static func cached(_ bundleID: String) -> Resolved? {
@@ -76,19 +76,15 @@ enum AppDisplay {
     /// for the same identity share one lookup, and cancelling a caller (a row
     /// that went away) never cancels the lookup another caller awaits.
     @MainActor static func refresh(_ bundleID: String) async -> Resolved {
-        if let pending = inFlight[bundleID] { return await pending.value }
-        let lookup = Task { @MainActor in
-            let value = await lookupQueue.run { resolve(bundleID) }
-            inFlight[bundleID] = nil
-            if value.isInstalled {
-                cache[bundleID] = value
-            } else {
-                cache[bundleID] = nil
-            }
-            return value
+        let value = await lookups.value(for: bundleID) {
+            await lookupQueue.run { resolve(bundleID) }
         }
-        inFlight[bundleID] = lookup
-        return await lookup.value
+        if value.isInstalled {
+            cache[bundleID] = value
+        } else {
+            cache[bundleID] = nil
+        }
+        return value
     }
 
     /// Synchronous display name, for callers that cannot await (the

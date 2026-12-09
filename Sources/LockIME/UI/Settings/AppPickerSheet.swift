@@ -135,16 +135,11 @@ private enum InstalledAppsLoader {
     /// Its own lane, apart from row lookups, so stalled icon lookups can never
     /// keep the scan queued behind them.
     private static let queue = BlockingWorkQueue(name: "com.oomol.LockIME.app-scan", width: 1)
-    private static var inFlight: Task<[InstalledApp], Never>?
+    private static let scans = SharedLookup<String, [InstalledApp]>()
 
     static func load() async -> [InstalledApp] {
-        if let inFlight { return await inFlight.value }
-        let scan = Task { @MainActor in
-            let apps = await queue.run { InstalledAppsScanner.scan() }
-            inFlight = nil
-            return apps
+        await scans.value(for: "installed-apps") {
+            await queue.run { InstalledAppsScanner.scan() }
         }
-        inFlight = scan
-        return await scan.value
     }
 }
