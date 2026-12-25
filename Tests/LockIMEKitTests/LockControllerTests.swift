@@ -15,6 +15,7 @@ struct LockControllerTests {
         enabled: Bool = false,
         revertsInSecureInput: Bool = false,
         secureInput: FakeSecureInput = FakeSecureInput(),
+        idle: FakeUptime = FakeUptime(value: 0),
         scheduler: FakeScheduler = FakeScheduler()
     ) -> (LockController, MockInputSourceProvider, FakeUptime) {
         let provider = MockInputSourceProvider(
@@ -28,6 +29,7 @@ struct LockControllerTests {
             revertsInSecureInput: revertsInSecureInput,
             uptime: uptime.read,
             isSecureInputEnabled: secureInput.read,
+            idleTime: idle.read,
             scheduler: scheduler.schedule
         )
         return (controller, provider, uptime)
@@ -343,6 +345,100 @@ struct LockControllerTests {
         // no further watch is armed — the poll has stopped.
         while scheduler.fire() {}
         #expect(provider.selectCalls == [us])
+    }
+
+    @Test("a secure-input watch slows down only once the user goes quiet, and speeds up on their return")
+    func secureInputWatchFollowsActivity() {
+        let secure = FakeSecureInput()
+        let idle = FakeUptime(value: 0)
+        let scheduler = FakeScheduler()
+        let (controller, provider, uptime) = make(
+            current: us, enabled: true, secureInput: secure, idle: idle, scheduler: scheduler
+        )
+        let fast = LockController.secureInputPollInterval
+        let slow = LockController.secureInputSlowPollInterval
+        controller.setTarget(us)
+        secure.isEnabled = true
+        provider.current = abc
+        controller.selectedSourceDidChange()
+
+        // Still typing after minutes in the field: never slows down.
+        uptime.advance(by: 300)
+        scheduler.fire()
+        #expect(scheduler.scheduledDelays == [fast, fast])
+
+        // Hands off for the whole quiet period: slow.
+        idle.value = LockController.secureInputQuietPeriod
+        scheduler.fire()
+        #expect(scheduler.scheduledDelays.last == slow)
+
+        // Any input: fast again from the next poll.
+        idle.value = 0
+        scheduler.fire()
+        #expect(scheduler.scheduledDelays.last == fast)
+
+        // Leaving the field still re-asserts the lock.
+        secure.isEnabled = false
+        scheduler.fire()
+        #expect(provider.selectCalls == [us])
+        #expect(provider.current == us)
+    }
+
+    @Test("an app switch returns a slow secure-input watch to the fast cadence without any user input")
+    func secureInputWatchRestartsOnContextChange() {
+        let secure = FakeSecureInput()
+        let scheduler = FakeScheduler()
+        let (controller, provider, uptime) = make(
+            current: us, enabled: true, secureInput: secure, idle: FakeUptime(value: 600), scheduler: scheduler
+        )
+        controller.setTarget(us)
+        secure.isEnabled = true
+        provider.current = abc
+        controller.selectedSourceDidChange()
+        uptime.advance(by: LockController.secureInputQuietPeriod)
+        scheduler.fire()
+        #expect(scheduler.scheduledDelays.last == LockController.secureInputSlowPollInterval)
+
+        // Secure input outlives the switch by a moment, so the gate still holds.
+        controller.setTarget(us, bundleID: "com.foo.App")
+        #expect(scheduler.scheduledDelays.last == LockController.secureInputPollInterval)
+        #expect(scheduler.pendingCount == 2) // the orphaned slow poll + the new fast one
+
+        // The orphan does nothing, even once secure input is off.
+        secure.isEnabled = false
+        scheduler.fire()
+        #expect(provider.selectCalls.isEmpty)
+        scheduler.fire()
+        #expect(provider.current == us)
+    }
+
+    @Test("a coercion that posts no notification is still undone after secure input ends")
+    func secureInputWatchCoversSilentCoercion() {
+        let secure = FakeSecureInput(true)
+        let scheduler = FakeScheduler()
+        let (controller, provider, _) = make(
+            current: us, enabled: true, secureInput: secure, scheduler: scheduler
+        )
+        controller.setTarget(us) // on target when the gate is hit
+        #expect(scheduler.pendingCount == 1)
+
+        // Neither the coercion nor leaving the field notifies us.
+        provider.current = abc
+        secure.isEnabled = false
+        scheduler.fire()
+        #expect(provider.current == us)
+    }
+
+    @Test("a burst of source changes in a password field never stacks watches")
+    func secureInputWatchCoalescesBursts() {
+        let secure = FakeSecureInput(true)
+        let scheduler = FakeScheduler()
+        let (controller, _, _) = make(
+            current: abc, enabled: true, revertsInSecureInput: false, secureInput: secure, scheduler: scheduler
+        )
+        controller.setTarget(us)
+        for _ in 0..<10 { controller.selectedSourceDidChange() }
+        #expect(scheduler.pendingCount == 1)
     }
 
     @Test("changing the target supersedes the suppression window")

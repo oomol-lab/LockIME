@@ -61,7 +61,8 @@ extension InputSource {
 /// A mutable monotonic clock for driving the suppression window in tests.
 @MainActor
 final class FakeUptime {
-    var value: TimeInterval = 1000
+    var value: TimeInterval
+    init(value: TimeInterval = 1000) { self.value = value }
     func read() -> TimeInterval { value }
     func advance(by seconds: TimeInterval) { value += seconds }
 }

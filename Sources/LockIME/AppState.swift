@@ -298,7 +298,7 @@ final class AppState {
         logStore.purgeExpired()
         purgeTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(3600))
+                try? await Task.sleep(for: .seconds(3600), tolerance: .seconds(300))
                 if Task.isCancelled { break }
                 self?.logStore.purgeExpired()
             }

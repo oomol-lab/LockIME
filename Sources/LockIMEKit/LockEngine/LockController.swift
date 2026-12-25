@@ -38,6 +38,16 @@ public final class LockController {
     /// field's focus lifetime).
     public static let secureInputPollInterval: TimeInterval = 0.5
 
+    /// How long everything must be quiet (no user input, no source or app
+    /// change) before that poll slows down. Secure input can also stay on for
+    /// hours, e.g. on the lock screen, and leaving a field takes user input.
+    public static let secureInputQuietPeriod: TimeInterval = 30
+
+    /// The poll interval once quiet. With the scheduler's slack, the lock still
+    /// re-asserts within 2 seconds of a user who returns and leaves the field
+    /// at once.
+    public static let secureInputSlowPollInterval: TimeInterval = 1.8
+
     /// Rolling window over which `.revertedSwitch` corrective forces count as
     /// one continuous fight. Sized to catch a programmatic opponent (which
     /// reverts our force within a second or two at most) while staying above
@@ -69,11 +79,21 @@ public final class LockController {
     /// sites (e.g. `LockEngine.init`).
     public static let defaultIsSecureInputEnabled: @MainActor () -> Bool = { IsSecureEventInputEnabled() }
 
+    /// Production default for the idle probe: seconds since the last keyboard,
+    /// pointer, or synthetic input event in this login session. Needs no
+    /// permission and reveals nothing about the event itself.
+    public static let defaultIdleTime: @MainActor () -> TimeInterval = {
+        // `~0` is `kCGAnyInputEventType`, which Swift does not import.
+        guard let anyInput = CGEventType(rawValue: ~0) else { return 0 }
+        return CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyInput)
+    }
+
     /// Production default for the reconcile scheduler: run `work` on the main
     /// actor after `delay` (mirrors `LockEngine.urlPollTask`'s Task+sleep style).
     public static let defaultScheduler: @MainActor (TimeInterval, @escaping @MainActor () -> Void) -> Void = { delay, work in
         Task { @MainActor in
-            try? await Task.sleep(for: .seconds(delay))
+            // A little slack lets the system coalesce the wakeup with others.
+            try? await Task.sleep(for: .seconds(delay), tolerance: .seconds(delay * 0.1))
             work()
         }
     }
@@ -97,6 +117,8 @@ public final class LockController {
     private var revertsInSecureInput: Bool
     /// Process-global "is secure event input on right now" probe.
     private let isSecureInputEnabled: @MainActor () -> Bool
+    /// "How long since the user last touched anything" probe.
+    private let idleTime: @MainActor () -> TimeInterval
     /// Defers the trailing reconcile past the settle window.
     private let scheduler: @MainActor (TimeInterval, @escaping @MainActor () -> Void) -> Void
     /// Consecutive reconcile-driven re-forces since the lock was last satisfied
@@ -106,6 +128,13 @@ public final class LockController {
     private var pendingRecheck = false
     /// Coalesces overlapping secure-input watches into a single in-flight poll.
     private var secureWatchPending = false
+    /// Whether the in-flight poll was armed at the slow interval.
+    private var secureWatchIsSlow = false
+    /// Uptime of the last source or context change (see `secureInputQuietPeriod`).
+    private var secureWatchLastChange: TimeInterval = 0
+    /// Invalidates an in-flight slow poll when the watch returns to the fast
+    /// cadence (the scheduler is fire-and-forget; see `conflictExpiryGeneration`).
+    private var secureWatchGeneration = 0
     /// Uptime stamps of recent `.revertedSwitch` corrective forces, pruned to
     /// `conflictWindow`. A full window means the lock is fighting another IME
     /// manager, not correcting isolated drift.
@@ -159,6 +188,7 @@ public final class LockController {
         uptime: @escaping @MainActor () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
         clock: @escaping @MainActor () -> Date = { Date() },
         isSecureInputEnabled: @escaping @MainActor () -> Bool = LockController.defaultIsSecureInputEnabled,
+        idleTime: @escaping @MainActor () -> TimeInterval = LockController.defaultIdleTime,
         scheduler: @escaping @MainActor (TimeInterval, @escaping @MainActor () -> Void) -> Void = LockController.defaultScheduler
     ) {
         self.provider = provider
@@ -167,6 +197,7 @@ public final class LockController {
         self.uptime = uptime
         self.clock = clock
         self.isSecureInputEnabled = isSecureInputEnabled
+        self.idleTime = idleTime
         self.scheduler = scheduler
     }
 
@@ -182,6 +213,7 @@ public final class LockController {
         // Flipping the master switch is a deliberate (re-)engagement: forget any
         // conflict pause and give enforcement one fresh try.
         clearConflictState()
+        restartSecureInputWatch()
         guard on else { return }
         enforceIfNeeded(reason: reason)
     }
@@ -210,7 +242,10 @@ public final class LockController {
         // context: a new target *or* a new frontmost app is a fresh fight, so an
         // opponent met in one app (a game managing the IME itself) must not keep
         // the lock paused anywhere else.
-        if changed || bundleID != targetBundleID { clearConflictState() }
+        if changed || bundleID != targetBundleID {
+            clearConflictState()
+            restartSecureInputWatch()
+        }
         target = id
         targetBundleID = bundleID
         targetRuleSource = ruleSource
@@ -326,6 +361,7 @@ public final class LockController {
         // The source moved — our one-shot took, or someone else switched. Either
         // way a pending one-shot confirmation has nothing left to retry.
         oneShotGeneration += 1
+        restartSecureInputWatch()
         enforceIfNeeded(reason: .revertedSwitch)
     }
 
@@ -345,6 +381,8 @@ public final class LockController {
         // the lock un-asserted (stuck on ABC) after blur. Arm a poll that
         // re-checks once secure input turns off; it self-cancels the moment the
         // field is gone (enforceIfNeeded then falls through and re-asserts).
+        // Armed on target too: a coercion that posts no notification must still
+        // be undone after the field is gone.
         if !revertsInSecureInput, isSecureInputEnabled() {
             scheduleSecureInputWatch()
             return
@@ -538,9 +576,25 @@ public final class LockController {
     private func scheduleSecureInputWatch() {
         guard !secureWatchPending else { return }
         secureWatchPending = true
-        scheduler(Self.secureInputPollInterval) { [weak self] in
-            self?.performSecureInputWatch()
+        let quietTime = min(idleTime(), uptime() - secureWatchLastChange)
+        secureWatchIsSlow = quietTime >= Self.secureInputQuietPeriod
+        let generation = secureWatchGeneration
+        scheduler(secureWatchIsSlow ? Self.secureInputSlowPollInterval : Self.secureInputPollInterval) { [weak self] in
+            self?.performSecureInputWatch(generation: generation)
         }
+    }
+
+    /// Return the watch to its fast cadence: the source or the enforcement
+    /// context just changed, so secure input may be about to end (it can outlive
+    /// an app switch by a moment), even if no user input was seen. An in-flight
+    /// slow poll is orphaned so the caller's enforcement can arm a fast one; an
+    /// in-flight fast poll is kept, so a burst of changes never stacks wakeups.
+    private func restartSecureInputWatch() {
+        if secureWatchPending, secureWatchIsSlow {
+            secureWatchGeneration += 1
+            secureWatchPending = false
+        }
+        secureWatchLastChange = uptime()
     }
 
     /// A poll tick: re-run the enforcement decision. If secure input is still on
@@ -549,7 +603,8 @@ public final class LockController {
     /// the lock (no re-arm), so the poll naturally stops. This is what recovers
     /// the lock after leaving a password field despite the missing blur
     /// notification.
-    private func performSecureInputWatch() {
+    private func performSecureInputWatch(generation: Int) {
+        guard generation == secureWatchGeneration else { return }
         secureWatchPending = false
         enforceIfNeeded(reason: .revertedSwitch)
     }
