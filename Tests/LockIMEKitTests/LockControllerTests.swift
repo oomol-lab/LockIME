@@ -548,7 +548,7 @@ struct LockControllerTests {
     @Test("switchOnce is a no-op (no crash) when the current source is unknown")
     func switchOnceNoOpWhenCurrentNil() {
         let provider = MockInputSourceProvider(current: nil, sources: [.stub(us.rawValue)])
-        let controller = LockController(provider: provider, isEnabled: true)
+        let controller = LockController(provider: provider, isEnabled: true, isSecureInputEnabled: { false })
         controller.switchOnce(us)
         #expect(provider.selectCalls.isEmpty)
         #expect(controller.activationCount == 0)
