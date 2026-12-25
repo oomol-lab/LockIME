@@ -330,5 +330,9 @@ Reduce Transparency). Replace with:
 - No glass on content; never animate persistent glass (battery for a bg app).
 - macOS body 13pt, not iOS 17pt. Verify no double-padding (scenePadding + Form).
 - NSMenu `.badge`/Section SwiftUI bridge is historically quirky — verify on device.
+- No `.searchable` in a sheet: on macOS 15, its toolbar search field together
+  with any other text field in the sheet makes AppKit throw while the sheet
+  opens, and the settings window stays blocked by a sheet that never appears
+  (issue #81). Use a plain `TextField` above the list, as the App picker does.
 - Removing the toast must not leave the user-check silent.
 - "Skip This Version" only on the found prompt; extend the one-shot-reply guard.
