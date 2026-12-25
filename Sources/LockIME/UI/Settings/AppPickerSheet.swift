@@ -33,6 +33,10 @@ struct AppPickerSheet: View {
 
             Divider()
 
+            searchField
+
+            Divider()
+
             Group {
                 if isLoading {
                     ContentUnavailableView {
@@ -56,7 +60,6 @@ struct AppPickerSheet: View {
             // sheet frame and gets centered, "collapsing" the header and the
             // bundle-ID row toward the middle.
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .searchable(text: $query, placement: .toolbar)
 
             Divider()
 
@@ -87,6 +90,25 @@ struct AppPickerSheet: View {
             apps = scanned
             isLoading = false
         }
+    }
+
+    /// A plain in-content field, not `.searchable` (issue #81). `.searchable`
+    /// puts an `NSSearchField` in the sheet's toolbar. On macOS 15, having that
+    /// field and the bundle-ID field below in one sheet makes AppKit throw while
+    /// the sheet opens; the reported stack points at the two taking first
+    /// responder from each other. `NSApplication` swallows the exception, so the
+    /// sheet never appears but still blocks the settings window. For the same
+    /// reason, don't move focus from code while the sheet opens.
+    private var searchField: some View {
+        HStack(spacing: DS.Spacing.md) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            TextField("Search", text: $query)
+                .textFieldStyle(.roundedBorder)
+        }
+        .padding(.horizontal, DS.Spacing.xl)
+        .padding(.vertical, DS.Spacing.lg)
     }
 
     private func row(_ app: InstalledApp) -> some View {
