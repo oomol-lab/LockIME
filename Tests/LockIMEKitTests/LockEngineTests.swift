@@ -18,7 +18,7 @@ struct LockEngineTests {
             sources: [.stub(us.rawValue), .stub(abc.rawValue)]
         )
         let monitor = MockFrontmostMonitor(bundleID: frontmost)
-        let engine = LockEngine(provider: provider, appMonitor: monitor)
+        let engine = LockEngine(provider: provider, appMonitor: monitor, isSecureInputEnabled: { false })
         engine.start()
         return (engine, provider, monitor)
     }
@@ -62,7 +62,12 @@ struct LockEngineTests {
         )
         let monitor = MockFrontmostMonitor(bundleID: "com.apple.Safari")
         let urls = MockBrowserURLProvider(url: "https://github.com/x")
-        let engine = LockEngine(provider: provider, appMonitor: monitor, urlProvider: urls)
+        let engine = LockEngine(
+            provider: provider,
+            appMonitor: monitor,
+            urlProvider: urls,
+            isSecureInputEnabled: { false }
+        )
         engine.start()
 
         engine.apply(LockConfiguration(
@@ -84,7 +89,12 @@ struct LockEngineTests {
         )
         let monitor = MockFrontmostMonitor(bundleID: "com.apple.Safari")
         let urls = MockBrowserURLProvider(url: "https://github.com/x")
-        let engine = LockEngine(provider: provider, appMonitor: monitor, urlProvider: urls)
+        let engine = LockEngine(
+            provider: provider,
+            appMonitor: monitor,
+            urlProvider: urls,
+            isSecureInputEnabled: { false }
+        )
         engine.start()
         engine.apply(LockConfiguration(
             isEnabled: true,
@@ -113,7 +123,12 @@ struct LockEngineTests {
         )
         let monitor = MockFrontmostMonitor(bundleID: "com.apple.Safari")
         let urls = MockBrowserURLProvider(url: "https://github.com/x")
-        let engine = LockEngine(provider: provider, appMonitor: monitor, urlProvider: urls)
+        let engine = LockEngine(
+            provider: provider,
+            appMonitor: monitor,
+            urlProvider: urls,
+            isSecureInputEnabled: { false }
+        )
         engine.start()
 
         engine.apply(LockConfiguration(
@@ -164,7 +179,8 @@ struct LockEngineLauncherTests {
         let engine = LockEngine(
             provider: provider,
             appMonitor: MockFrontmostMonitor(bundleID: frontmost),
-            floatingAppMonitor: floating
+            floatingAppMonitor: floating,
+            isSecureInputEnabled: { false }
         )
         engine.start()
         return (engine, provider, floating)
@@ -260,7 +276,8 @@ struct LockEngineLauncherTests {
             provider: provider,
             appMonitor: MockFrontmostMonitor(bundleID: "com.apple.Safari"),
             floatingAppMonitor: floating,
-            urlProvider: urls
+            urlProvider: urls,
+            isSecureInputEnabled: { false }
         )
         engine.start()
         engine.apply(LockConfiguration(
@@ -415,7 +432,11 @@ struct LockEngineSurfaceTests {
             current: abc,
             sources: [.stub(us.rawValue), .stub(abc.rawValue)]
         )
-        let engine = LockEngine(provider: provider, appMonitor: MockFrontmostMonitor(bundleID: "com.foo.App"))
+        let engine = LockEngine(
+            provider: provider,
+            appMonitor: MockFrontmostMonitor(bundleID: "com.foo.App"),
+            isSecureInputEnabled: { false }
+        )
         engine.start()
         #expect(engine.activationCount == 0)
 
@@ -431,7 +452,7 @@ struct LockEngineSurfaceTests {
             sources: [.stub(us.rawValue), .stub(abc.rawValue)]
         )
         let monitor = MockFrontmostMonitor(bundleID: "com.foo.App")
-        let engine = LockEngine(provider: provider, appMonitor: monitor)
+        let engine = LockEngine(provider: provider, appMonitor: monitor, isSecureInputEnabled: { false })
         engine.start()
         engine.apply(LockConfiguration(
             isEnabled: true,
@@ -455,17 +476,25 @@ struct LockEngineSurfaceTests {
             current: us,
             sources: [InputSource(id: us, localizedName: "U.S.", isSelectCapable: true, isEnabled: true, isCJKV: false)]
         )
-        let namedEngine = LockEngine(provider: named, appMonitor: MockFrontmostMonitor())
+        let namedEngine = LockEngine(
+            provider: named,
+            appMonitor: MockFrontmostMonitor(),
+            isSecureInputEnabled: { false }
+        )
         #expect(namedEngine.currentSourceName() == "U.S.")
 
         // Current id not among the known sources → fall back to the raw id.
         let unknown = MockInputSourceProvider(current: "com.unknown.X", sources: [.stub(us.rawValue)])
-        let unknownEngine = LockEngine(provider: unknown, appMonitor: MockFrontmostMonitor())
+        let unknownEngine = LockEngine(
+            provider: unknown,
+            appMonitor: MockFrontmostMonitor(),
+            isSecureInputEnabled: { false }
+        )
         #expect(unknownEngine.currentSourceName() == "com.unknown.X")
 
         // No current source → em dash.
         let none = MockInputSourceProvider(current: nil, sources: [])
-        let noneEngine = LockEngine(provider: none, appMonitor: MockFrontmostMonitor())
+        let noneEngine = LockEngine(provider: none, appMonitor: MockFrontmostMonitor(), isSecureInputEnabled: { false })
         #expect(noneEngine.currentSourceName() == "—")
     }
 
@@ -475,7 +504,7 @@ struct LockEngineSurfaceTests {
             current: abc,
             sources: [.stub(us.rawValue), .stub(abc.rawValue)]
         )
-        let engine = LockEngine(provider: provider, appMonitor: MockFrontmostMonitor())
+        let engine = LockEngine(provider: provider, appMonitor: MockFrontmostMonitor(), isSecureInputEnabled: { false })
         #expect(engine.currentSourceID() == abc)
         #expect(engine.selectableSources() == provider.selectableSources())
         #expect(engine.selectableSources().map(\.id) == [us, abc])
@@ -497,7 +526,7 @@ struct LockEngineReasonTests {
             sources: [.stub(us.rawValue), .stub(abc.rawValue)]
         )
         let monitor = MockFrontmostMonitor(bundleID: "com.foo.App")
-        let engine = LockEngine(provider: provider, appMonitor: monitor)
+        let engine = LockEngine(provider: provider, appMonitor: monitor, isSecureInputEnabled: { false })
         var events: [ActivationEvent] = []
         engine.onActivation = { events.append($0) }
         engine.start()
@@ -524,7 +553,8 @@ struct LockEngineReasonTests {
         let engine = LockEngine(
             provider: provider,
             appMonitor: MockFrontmostMonitor(bundleID: "com.foo.App"),
-            floatingAppMonitor: floating
+            floatingAppMonitor: floating,
+            isSecureInputEnabled: { false }
         )
         var events: [ActivationEvent] = []
         engine.onActivation = { events.append($0) }
@@ -555,7 +585,12 @@ struct LockEngineReasonTests {
         )
         let urls = MockBrowserURLProvider(url: "https://github.com/x")
         let monitor = MockFrontmostMonitor(bundleID: "com.apple.Safari")
-        let engine = LockEngine(provider: provider, appMonitor: monitor, urlProvider: urls)
+        let engine = LockEngine(
+            provider: provider,
+            appMonitor: monitor,
+            urlProvider: urls,
+            isSecureInputEnabled: { false }
+        )
         var events: [ActivationEvent] = []
         engine.onActivation = { events.append($0) }
         engine.start()
@@ -592,7 +627,8 @@ struct LockEngineReasonTests {
         let engine = LockEngine(
             provider: provider,
             appMonitor: MockFrontmostMonitor(bundleID: "com.apple.Safari"),
-            urlProvider: urls
+            urlProvider: urls,
+            isSecureInputEnabled: { false }
         )
         var events: [ActivationEvent] = []
         engine.onActivation = { events.append($0) }
@@ -628,7 +664,11 @@ struct LockEngineReasonTests {
             current: abc,
             sources: [.stub(us.rawValue), .stub(abc.rawValue)]
         )
-        let engine = LockEngine(provider: provider, appMonitor: MockFrontmostMonitor(bundleID: "com.foo.App"))
+        let engine = LockEngine(
+            provider: provider,
+            appMonitor: MockFrontmostMonitor(bundleID: "com.foo.App"),
+            isSecureInputEnabled: { false }
+        )
         var events: [ActivationEvent] = []
         engine.onActivation = { events.append($0) }
         engine.start()
@@ -660,7 +700,12 @@ struct LockEngineSwitchTests {
         )
         let monitor = MockFrontmostMonitor(bundleID: frontmost)
         let floating = MockFloatingMonitor()
-        let engine = LockEngine(provider: provider, appMonitor: monitor, floatingAppMonitor: floating)
+        let engine = LockEngine(
+            provider: provider,
+            appMonitor: monitor,
+            floatingAppMonitor: floating,
+            isSecureInputEnabled: { false }
+        )
         engine.start()
         return (engine, provider, monitor, floating)
     }
@@ -904,7 +949,12 @@ struct LockEngineSwitchTests {
         )
         let monitor = MockFrontmostMonitor(bundleID: "com.apple.Safari")
         let urls = MockBrowserURLProvider(url: "https://github.com/x")
-        let engine = LockEngine(provider: provider, appMonitor: monitor, urlProvider: urls)
+        let engine = LockEngine(
+            provider: provider,
+            appMonitor: monitor,
+            urlProvider: urls,
+            isSecureInputEnabled: { false }
+        )
         engine.start()
         engine.apply(LockConfiguration(
             isEnabled: true,
@@ -944,7 +994,12 @@ struct LockEngineSwitchTests {
         )
         let monitor2 = MockFrontmostMonitor(bundleID: "com.apple.Safari")
         let urls = MockBrowserURLProvider(url: "https://gist.github.com/x")
-        let engine2 = LockEngine(provider: provider2, appMonitor: monitor2, urlProvider: urls)
+        let engine2 = LockEngine(
+            provider: provider2,
+            appMonitor: monitor2,
+            urlProvider: urls,
+            isSecureInputEnabled: { false }
+        )
         var events2: [ActivationEvent] = []
         engine2.onActivation = { events2.append($0) }
         engine2.start()
@@ -1052,7 +1107,7 @@ struct LockEngineSwitchTests {
             current: nil, sources: [.stub(us.rawValue), .stub(abc.rawValue)]
         )
         let monitor = MockFrontmostMonitor(bundleID: "com.apple.Terminal")
-        let engine = LockEngine(provider: provider, appMonitor: monitor)
+        let engine = LockEngine(provider: provider, appMonitor: monitor, isSecureInputEnabled: { false })
         engine.start()
         engine.apply(LockConfiguration(
             isEnabled: true,

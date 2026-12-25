@@ -21,7 +21,12 @@ struct LockEngineAddressBarTests {
         )
         let monitor = MockFrontmostMonitor(bundleID: frontmost)
         let addressBar = MockAddressBarMonitor()
-        let engine = LockEngine(provider: provider, appMonitor: monitor, addressBarMonitor: addressBar)
+        let engine = LockEngine(
+            provider: provider,
+            appMonitor: monitor,
+            addressBarMonitor: addressBar,
+            isSecureInputEnabled: { false }
+        )
         engine.start()
         return (engine, provider, monitor, addressBar)
     }
@@ -66,7 +71,8 @@ struct LockEngineAddressBarTests {
             provider: provider,
             appMonitor: MockFrontmostMonitor(bundleID: safari),
             floatingAppMonitor: floating,
-            addressBarMonitor: ab
+            addressBarMonitor: ab,
+            isSecureInputEnabled: { false }
         )
         engine.start()
         engine.apply(config(action: .lock, source: abc, default: us))
@@ -110,7 +116,8 @@ struct LockEngineAddressBarTests {
             provider: provider,
             appMonitor: MockFrontmostMonitor(bundleID: safari),
             addressBarMonitor: ab,
-            urlProvider: urls
+            urlProvider: urls,
+            isSecureInputEnabled: { false }
         )
         engine.start()
         engine.apply(LockConfiguration(
@@ -141,7 +148,8 @@ struct LockEngineAddressBarTests {
             provider: provider,
             appMonitor: MockFrontmostMonitor(bundleID: safari),
             addressBarMonitor: ab,
-            urlProvider: urls
+            urlProvider: urls,
+            isSecureInputEnabled: { false }
         )
         engine.start()
         engine.apply(LockConfiguration(
@@ -175,7 +183,8 @@ struct LockEngineAddressBarTests {
             provider: provider,
             appMonitor: MockFrontmostMonitor(bundleID: safari),
             addressBarMonitor: ab,
-            urlProvider: urls
+            urlProvider: urls,
+            isSecureInputEnabled: { false }
         )
         engine.start()
         engine.apply(LockConfiguration(
@@ -296,7 +305,8 @@ struct LockEngineAddressBarTests {
             provider: provider,
             appMonitor: MockFrontmostMonitor(bundleID: safari),
             floatingAppMonitor: floating,
-            addressBarMonitor: ab
+            addressBarMonitor: ab,
+            isSecureInputEnabled: { false }
         )
         engine.start()
         engine.apply(config(action: .lock, source: abc, default: us))
