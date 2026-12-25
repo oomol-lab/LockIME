@@ -1,6 +1,6 @@
 import Foundation
 
-/// Decides whether an enhanced-mode poll tick may read the browser's URL.
+/// Decides when an enhanced-mode poll tick may read the browser's URL.
 ///
 /// The read is a synchronous Accessibility walk of the browser's window. It
 /// costs about a millisecond when the URL sits near the root, but hundreds of
@@ -11,22 +11,25 @@ import Foundation
 /// delays the next tick; that includes the quick, empty read of a browser that
 /// is still building its accessibility tree, which must be retried right away.
 struct URLPollPacer {
-    static let interval: Duration = .milliseconds(1500)
+    static let interval: TimeInterval = 1.5
     /// Lets the system coalesce our wakeup with others.
-    static let tolerance: Duration = .milliseconds(150)
+    static let tolerance: TimeInterval = 0.15
     static let costMultiplier: Double = 10
     /// Cap on the wait, so one read stalled by an unresponsive browser cannot
-    /// suspend URL rules for long. Three ticks, i.e. just under 5 s.
+    /// suspend URL rules for long.
     static let maxBackoff: TimeInterval = 4.5
 
-    /// Uptime before which ticks skip the read.
+    /// Uptime before which ticks skip the read, or 0 for no backoff.
     private var resumesAt: TimeInterval = 0
 
     /// Record a read, whatever triggered it (a tick, an app switch, a config edit).
     mutating func didRead(start: TimeInterval, end: TimeInterval) {
-        resumesAt = end + min((end - start) * Self.costMultiplier, Self.maxBackoff)
+        let backoff = (end - start) * Self.costMultiplier
+        // Ticks are already `interval` apart, so a shorter wait could only delay
+        // the pending one (a read triggered by an event falls between ticks).
+        resumesAt = backoff > Self.interval ? end + min(backoff, Self.maxBackoff) : 0
     }
 
-    /// Whether a tick at uptime `now` may read.
-    func shouldRead(now: TimeInterval) -> Bool { now >= resumesAt }
+    /// How long a tick at uptime `now` must still wait before it may read.
+    func backoffRemaining(at now: TimeInterval) -> TimeInterval { max(0, resumesAt - now) }
 }

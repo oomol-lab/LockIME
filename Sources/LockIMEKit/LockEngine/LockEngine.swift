@@ -395,22 +395,26 @@ public final class LockEngine {
               BrowserBundleIDs.isBrowser(effectiveBundleID)
         else { return }
         urlPollTask = Task { @MainActor [weak self] in
+            var delay = URLPollPacer.interval
             while !Task.isCancelled {
-                try? await Task.sleep(for: URLPollPacer.interval, tolerance: URLPollPacer.tolerance)
+                try? await Task.sleep(for: .seconds(delay), tolerance: .seconds(URLPollPacer.tolerance))
                 if Task.isCancelled { break }
                 guard let self else { break }
-                self.pollURL()
+                delay = self.pollURL()
             }
         }
     }
 
-    /// One poll tick.
-    func pollURL() {
-        guard urlPollPacer.shouldRead(now: uptime()) else { return }
+    /// One poll tick. Returns the delay until the next: the usual interval, or
+    /// less when an expensive read's backoff runs out before that.
+    func pollURL() -> TimeInterval {
+        let backoff = urlPollPacer.backoffRemaining(at: uptime())
+        guard backoff == 0 else { return min(backoff, URLPollPacer.interval) }
         // reevaluate() upgrades the reason to .urlMatched when a URL rule
         // actually matches; otherwise this is a periodic re-check of the
         // app/default rule, not an app switch.
         reevaluate(reason: .urlPolled)
+        return URLPollPacer.interval
     }
 
     /// Observe the frontmost browser's address-bar focus only while the feature

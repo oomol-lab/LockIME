@@ -412,26 +412,21 @@ struct LockControllerTests {
         #expect(provider.current == us)
     }
 
-    @Test("secure input arms no watch while the source is still on target")
-    func secureInputOnTargetNeedsNoWatch() {
+    @Test("a coercion that posts no notification is still undone after secure input ends")
+    func secureInputWatchCoversSilentCoercion() {
+        let secure = FakeSecureInput(true)
         let scheduler = FakeScheduler()
         let (controller, provider, _) = make(
-            current: us, enabled: true, revertsInSecureInput: false,
-            secureInput: FakeSecureInput(true), scheduler: scheduler
+            current: us, enabled: true, secureInput: secure, scheduler: scheduler
         )
-        controller.setTarget(us)
-        #expect(scheduler.pendingCount == 0)
-
-        // The OS coerces the source later: its notification arms the watch.
-        provider.current = abc
-        controller.selectedSourceDidChange()
+        controller.setTarget(us) // on target when the gate is hit
         #expect(scheduler.pendingCount == 1)
 
-        // Back on target with the field still focused: the watch ends itself.
-        provider.current = us
+        // Neither the coercion nor leaving the field notifies us.
+        provider.current = abc
+        secure.isEnabled = false
         scheduler.fire()
-        #expect(scheduler.pendingCount == 0)
-        #expect(provider.selectCalls.isEmpty)
+        #expect(provider.current == us)
     }
 
     @Test("a burst of source changes in a password field never stacks watches")

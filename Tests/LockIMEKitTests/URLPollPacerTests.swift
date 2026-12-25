@@ -13,23 +13,29 @@ struct URLPollPacerTests {
 
     @Test("reads when nothing has been read yet")
     func firstRead() {
-        #expect(URLPollPacer().shouldRead(now: 0))
+        #expect(URLPollPacer().backoffRemaining(at: 0) == 0)
     }
 
-    @Test("an ordinary read never delays the next tick")
+    @Test("an ordinary read never delays a tick, however soon that comes")
     func cheapRead() {
-        #expect(pacer(readAt: 100, cost: 0.13).shouldRead(now: 101.5))
+        #expect(pacer(readAt: 100, cost: 0.13).backoffRemaining(at: 100.2) == 0)
     }
 
     @Test("an expensive read waits in proportion to its cost, up to the cap")
     func expensiveRead() {
-        let slow = pacer(readAt: 100, cost: 0.3) // ends at 100.3 → next at 103.3
-        #expect(!slow.shouldRead(now: 103.2))
-        #expect(slow.shouldRead(now: 103.4))
+        let slow = pacer(readAt: 100, cost: 0.25) // ends at 100.25 → next at 102.75
+        #expect(slow.backoffRemaining(at: 101.75) == 1)
+        #expect(slow.backoffRemaining(at: 102.75) == 0)
 
         let stalled = pacer(readAt: 100, cost: 6) // 60 s uncapped
-        #expect(!stalled.shouldRead(now: 110.4))
-        #expect(stalled.shouldRead(now: 110.6))
+        #expect(stalled.backoffRemaining(at: 106) == URLPollPacer.maxBackoff)
+    }
+
+    @Test("a cheap read ends the backoff of an earlier expensive one")
+    func cheapReadClearsBackoff() {
+        var pacer = pacer(readAt: 100, cost: 6)
+        pacer.didRead(start: 107, end: 107.001)
+        #expect(pacer.backoffRemaining(at: 107.5) == 0)
     }
 }
 
@@ -45,7 +51,8 @@ struct LockEngineURLPollingTests {
     }
 
     private func makeEngine(
-        url: String?
+        url: String?,
+        addressBar: MockAddressBarMonitor = MockAddressBarMonitor()
     ) -> (LockEngine, MockInputSourceProvider, MockBrowserURLProvider, MockFrontmostMonitor, Clock) {
         let provider = MockInputSourceProvider(current: us, sources: [.stub(us.rawValue), .stub(abc.rawValue)])
         let monitor = MockFrontmostMonitor(bundleID: "com.apple.Safari")
@@ -55,7 +62,7 @@ struct LockEngineURLPollingTests {
             provider: provider,
             appMonitor: monitor,
             floatingAppMonitor: MockFloatingMonitor(),
-            addressBarMonitor: MockAddressBarMonitor(),
+            addressBarMonitor: addressBar,
             urlProvider: urls,
             uptime: { clock.now },
             isSecureInputEnabled: { false }
@@ -73,7 +80,7 @@ struct LockEngineURLPollingTests {
     private func tick(_ engine: LockEngine, _ clock: Clock, count: Int = 1) {
         for _ in 0..<count {
             clock.now += 1.5
-            engine.pollURL()
+            _ = engine.pollURL()
         }
     }
 
@@ -101,15 +108,33 @@ struct LockEngineURLPollingTests {
     @Test("expensive reads are spaced out, but an app switch still reads at once")
     func expensiveReadsSpacedOut() {
         let (engine, _, urls, monitor, clock) = makeEngine(url: nil)
-        urls.onRead = { clock.now += 0.4 }
-        monitor.activate("com.apple.Safari") // measures the cost: next read ≥ 4 s later
+        urls.onRead = { clock.now += 0.25 }
+        monitor.activate("com.apple.Safari") // measures the cost: 2.5 s of backoff
         let measured = urls.readCount
-        tick(engine, clock, count: 2)
+        tick(engine, clock)
         #expect(urls.readCount == measured)
         tick(engine, clock)
         #expect(urls.readCount == measured + 1)
 
         monitor.activate("com.apple.Safari")
         #expect(urls.readCount == measured + 2)
+    }
+
+    @Test("an expensive read between ticks is followed by another as soon as its backoff ends")
+    func expensiveReadBetweenTicks() {
+        let bar = MockAddressBarMonitor()
+        let (engine, _, urls, _, clock) = makeEngine(url: nil, addressBar: bar)
+        clock.now += 0.5
+        urls.onRead = { clock.now += 1 }
+        bar.setFocused(true) // reads without restarting the timer; backoff hits the cap
+        urls.onRead = nil
+        let measured = urls.readCount
+        let end = clock.now + URLPollPacer.maxBackoff
+
+        clock.now += 0.25 // the tick that was already pending
+        while urls.readCount == measured, clock.now < end + 10 {
+            clock.now += engine.pollURL()
+        }
+        #expect(clock.now - URLPollPacer.interval == end)
     }
 }

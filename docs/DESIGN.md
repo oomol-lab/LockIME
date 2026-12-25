@@ -191,11 +191,11 @@ the grant watcher.
   the locked source even there. Leaving the field ends secure input but does
   **not** reliably post a source-change notification, so respect mode re-asserts
   the lock on blur by **polling** `IsSecureEventInputEnabled()`
-  (`secureInputPollInterval`) only while a secure field keeps it gated *and* off
-  target, stopping the instant secure input ends. After 30 seconds without
-  user input the poll slows to `secureInputSlowPollInterval`, since secure input
-  can also stay on for hours (e.g. the lock screen); input, or a source or app
-  change, restores the fast cadence. Detection is the
+  (`secureInputPollInterval`) only while a secure field keeps it gated, stopping
+  the instant secure input ends. After 30 seconds without user input the poll
+  slows to `secureInputSlowPollInterval`, since secure input can also stay on for
+  hours (e.g. the lock screen); input, or a source or app change, restores the
+  fast cadence. Detection is the
   process-global `IsSecureEventInputEnabled()` — permission-free, so unlike the
   Accessibility-gated rules this row is never `.disabled`. The gate lives in
   `LockController` and covers the continuous lock and autonomous one-shot

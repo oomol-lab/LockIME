@@ -381,10 +381,10 @@ public final class LockController {
         // the lock un-asserted (stuck on ABC) after blur. Arm a poll that
         // re-checks once secure input turns off; it self-cancels the moment the
         // field is gone (enforceIfNeeded then falls through and re-asserts).
-        // While still on target there is nothing to re-assert, so no poll: the
-        // coercion that would change that posts a notification, landing here.
+        // Armed on target too: a coercion that posts no notification must still
+        // be undone after the field is gone.
         if !revertsInSecureInput, isSecureInputEnabled() {
-            if provider.currentSourceID() != target { scheduleSecureInputWatch() }
+            scheduleSecureInputWatch()
             return
         }
         // Conflict backoff: a recent tug-of-war conceded the source to the other
