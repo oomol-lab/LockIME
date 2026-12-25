@@ -15,6 +15,8 @@ public final class LockEngine {
     private let addressBarMonitor: any AddressBarFocusMonitoring
     private let urlProvider: (any BrowserURLProviding)?
     private var urlPollTask: Task<Void, Never>?
+    private var urlPollPacer = URLPollPacer()
+    private let uptime: @MainActor () -> TimeInterval
 
     /// Fired after every successful forced switch.
     public var onActivation: (@MainActor (ActivationEvent) -> Void)?
@@ -92,6 +94,7 @@ public final class LockEngine {
         floatingAppMonitor: (any FloatingAppMonitoring)? = nil,
         addressBarMonitor: (any AddressBarFocusMonitoring)? = nil,
         urlProvider: (any BrowserURLProviding)? = nil,
+        uptime: @escaping @MainActor () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
         isSecureInputEnabled: @escaping @MainActor () -> Bool = LockController.defaultIsSecureInputEnabled,
         scheduler: @escaping @MainActor (TimeInterval, @escaping @MainActor () -> Void) -> Void = LockController.defaultScheduler
     ) {
@@ -108,6 +111,7 @@ public final class LockEngine {
         self.floatingAppMonitor = floatingAppMonitor ?? FloatingAppMonitor()
         self.addressBarMonitor = addressBarMonitor ?? AddressBarFocusMonitor()
         self.urlProvider = urlProvider
+        self.uptime = uptime
         self.controller.onActivation = { [weak self] event in
             self?.onActivation?(event)
         }
@@ -369,7 +373,9 @@ public final class LockEngine {
     /// key for the one-shot dedup and the "why" shown in the activation log).
     private func enhancedURLMatch() -> (id: InputSourceID, pattern: String, action: RuleAction)? {
         guard config.enhancedModeEnabled, let urlProvider, !config.urlRules.isEmpty else { return nil }
+        let readStart = uptime()
         let urlString = urlProvider.currentURL(forBundleID: effectiveBundleID) ?? ""
+        urlPollPacer.didRead(start: readStart, end: uptime())
         guard let rule = URLMatcher.matchedRule(urlString: urlString, rules: config.urlRules)
         else { return nil }
         return (rule.lockedSourceID, rule.hostPattern, rule.action)
@@ -378,7 +384,8 @@ public final class LockEngine {
     /// Poll the URL only while a browser is frontmost and enhanced mode is on,
     /// so in-page navigation re-resolves the rule without a global event tap. A
     /// launcher overlay over a browser suspends the poll (its bundle isn't a
-    /// browser), and dismissing it resumes it.
+    /// browser), and dismissing it resumes it. `URLPollPacer` spaces out
+    /// reads that turn out to be expensive.
     private func updateURLPolling() {
         urlPollTask?.cancel()
         urlPollTask = nil
@@ -389,15 +396,21 @@ public final class LockEngine {
         else { return }
         urlPollTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(1500))
+                try? await Task.sleep(for: URLPollPacer.interval, tolerance: URLPollPacer.tolerance)
                 if Task.isCancelled { break }
                 guard let self else { break }
-                // reevaluate() upgrades the reason to .urlMatched when a URL
-                // rule actually matches; otherwise this is a periodic re-check
-                // of the app/default rule, not an app switch.
-                self.reevaluate(reason: .urlPolled)
+                self.pollURL()
             }
         }
+    }
+
+    /// One poll tick.
+    func pollURL() {
+        guard urlPollPacer.shouldRead(now: uptime()) else { return }
+        // reevaluate() upgrades the reason to .urlMatched when a URL rule
+        // actually matches; otherwise this is a periodic re-check of the
+        // app/default rule, not an app switch.
+        reevaluate(reason: .urlPolled)
     }
 
     /// Observe the frontmost browser's address-bar focus only while the feature
